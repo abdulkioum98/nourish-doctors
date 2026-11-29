@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../supabaseClient';
 import { loadCachedFirst, setCached, shouldUseRealtime } from '../../../lib/offline';
 import { Loader2, Package, Download } from 'lucide-react';
-import { downloadTablePdf } from '../../../lib/downloadPdf';
+import { downloadFeedCardsPdf, type FeedCardPdfItem } from '../../../lib/downloadPdf';
 import { broilerExtraFor } from '../../../lib/feedDetails';
 import { hasFeedImage } from '../../../lib/feedImage';
 
@@ -125,31 +125,56 @@ export default function BroilerFeed() {
     return a.sort_order - b.sort_order;
   });
 
-  // PDF uses the same on-screen order as the cards (sortedFeeds).
+  // PDF uses the same on-screen order as the cards (sortedFeeds) and
+  // the full card contents — photo, name, price, key figures, full
+  // spec and the product-file extras — in 2 columns, with pictures.
   const handleDownloadPDF = async () => {
     if (sortedFeeds.length === 0) {
       alert('No data to download.');
       return;
     }
     setDownloadingPdf(true);
-    const ok = await downloadTablePdf(
+    const items: FeedCardPdfItem[] = sortedFeeds.map((row) => {
+      const extra = broilerExtraFor(row.feed_name);
+      const bagImage = hasFeedImage(row.bag_image_url)
+        ? row.bag_image_url
+        : extra?.bagImage;
+      const sampleImage = hasFeedImage(row.sample_image_url)
+        ? row.sample_image_url
+        : extra?.feedImage;
+      const extras: string[] = [];
+      if (extra?.duration) extras.push(`Use: ${extra.duration}`);
+      if (extra?.consumption) extras.push(`Consumption: ${extra.consumption}`);
+      if (extra?.bodyWeight) extras.push(`Body Weight: ${extra.bodyWeight}`);
+      if (extra?.feedSize) extras.push(`Feed Size: ${extra.feedSize}`);
+      if (extra?.note) extras.push(extra.note);
+      if (extra?.transition && extra.transition.length > 0) {
+        extras.push('Change-over:');
+        extras.push(...extra.transition.map((line) => `- ${line}`));
+      }
+      return {
+        name: String(row.feed_name ?? ''),
+        priceText: row.price ? `Tk ${row.price} /kg` : 'Not Set',
+        bagPriceText:
+          row.price && row.bag_size_kg != null
+            ? `Bag size: ${row.bag_size_kg} kg : Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
+            : undefined,
+        keyFigures: [
+          { label: 'Protein (Min)', value: `${row.protein_min_pct ?? '-'}%` },
+          { label: 'Energy', value: `${row.metabolisable_energy_kcal_kg ?? '-'}` },
+          { label: 'Form', value: `${row.feed_form ?? '-'}` },
+        ],
+        specs: specRows(row),
+        extras,
+        bagImage,
+        sampleImage,
+      };
+    });
+    const ok = await downloadFeedCardsPdf(
       `broiler-feeds-${new Date().toISOString().slice(0, 10)}.pdf`,
       'Nourish Broiler Feeds',
-      [],
-      [
-        {
-          headers: ['Feed', 'Protein (Min %)', 'Price (Tk/kg)', 'Bag Size (kg)', 'Bag Price (Tk)'],
-          rows: sortedFeeds.map((row) => [
-            String(row.feed_name ?? ''),
-            row.protein_min_pct != null ? `${row.protein_min_pct}%` : '-',
-            row.price != null ? `Tk ${row.price}` : '-',
-            row.bag_size_kg != null ? `${row.bag_size_kg}` : '-',
-            row.price != null && row.bag_size_kg != null
-              ? `Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
-              : '-',
-          ]),
-        },
-      ],
+      items,
+      'amber',
     );
     setDownloadingPdf(false);
     if (!ok) alert('Could not create or open the PDF. If this phone has no PDF viewer app, please install one and try again.');

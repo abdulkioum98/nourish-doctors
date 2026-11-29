@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
 import { loadCachedFirst } from '../../lib/offline';
-import { ArrowLeft, Fish, Loader2, Package } from 'lucide-react';
+import { ArrowLeft, Fish, Loader2, Package, Download } from 'lucide-react';
 import { hasFeedImage } from '../../lib/feedImage';
+import { downloadFeedCardsPdf, type FeedCardPdfItem } from '../../lib/downloadPdf';
 
 export interface FloatingFishFeedItem {
   id: string;
@@ -40,6 +41,8 @@ export default function NourishFloatingFishFeeds({ onBack }: NourishFloatingFish
   const [activeTab, setActiveTab] = useState<'all' | 'common' | 'pangas' | 'tilapia' | 'koi' | 'carp' | 'catfish'>('all');
   const [coatingFilter, setCoatingFilter] = useState('');
   const [loading, setLoading] = useState(true);
+
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
 
   // Fetch floating_fish_feeds data from Supabase (cache-first: renders
   // from IndexedDB instantly, refreshes from network in the background).
@@ -97,6 +100,57 @@ export default function NourishFloatingFishFeeds({ onBack }: NourishFloatingFish
     if (b.sort_order == null) return -1;
     return a.sort_order - b.sort_order;
   });
+
+  // PDF uses the same on-screen order as the cards (sortedVisibleFeeds)
+  // and the full card contents — photo, name, price, key figures, full
+  // spec — in 2 columns, with pictures. Only the feeds the current
+  // filter shows are saved.
+  const handleDownloadPDF = async () => {
+    if (sortedVisibleFeeds.length === 0) {
+      alert('No data to download.');
+      return;
+    }
+    setDownloadingPdf(true);
+    const items: FeedCardPdfItem[] = sortedVisibleFeeds.map((feed) => ({
+      name: String(feed.feed_name ?? ''),
+      priceText: hasPrice(feed)
+        ? `Tk ${Number(feed.price).toFixed(2)} /kg`
+        : undefined,
+      bagPriceText:
+        hasPrice(feed) && feed.bag_size_kg != null
+          ? `Bag size: ${feed.bag_size_kg} kg : Tk ${(Number(feed.price) * feed.bag_size_kg).toFixed(2)}`
+          : undefined,
+      keyFigures: [
+        { label: 'Protein (Min)', value: `${feed.protein_min_pct != null ? `${feed.protein_min_pct}%` : '-'}` },
+        { label: 'Fat (Min)', value: `${feed.fat_min_pct != null ? `${feed.fat_min_pct}%` : '-'}` },
+        { label: 'Fiber (Max)', value: `${feed.fiber_max_pct != null ? `${feed.fiber_max_pct}%` : '-'}` },
+      ],
+      specs: [
+        ['Moisture (Max)', feed.moisture_max_pct != null ? `${feed.moisture_max_pct}%` : '-'],
+        ['Protein (Min)', feed.protein_min_pct != null ? `${feed.protein_min_pct}%` : '-'],
+        ['Fat (Min)', feed.fat_min_pct != null ? `${feed.fat_min_pct}%` : '-'],
+        ['Fiber (Max)', feed.fiber_max_pct != null ? `${feed.fiber_max_pct}%` : '-'],
+        ['Feed Size', feed.feed_size || '-'],
+        ['Bag Size (kg)', feed.bag_size_kg != null ? `${feed.bag_size_kg} kg` : '-'],
+        ['Species', feed.species || '-'],
+        ['Coating', coatingLabel(feed.coating)],
+      ],
+      bagImage: hasFeedImage(feed.bag_image_url)
+        ? feed.bag_image_url
+        : undefined,
+      sampleImage: hasFeedImage(feed.sample_image_url)
+        ? feed.sample_image_url
+        : undefined,
+    }));
+    const ok = await downloadFeedCardsPdf(
+      `floating-fish-feeds-${new Date().toISOString().slice(0, 10)}.pdf`,
+      'Nourish Floating Fish Feeds',
+      items,
+      'cyan',
+    );
+    setDownloadingPdf(false);
+    if (!ok) alert('Could not create or open the PDF. If this phone has no PDF viewer app, please install one and try again.');
+  };
 
   return (
     <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 space-y-4">
@@ -291,6 +345,18 @@ export default function NourishFloatingFishFeeds({ onBack }: NourishFloatingFish
             <span className="text-xs font-semibold">Loading feeds from Supabase...</span>
           </div>
         )}
+      </div>
+
+      {/* DOWNLOAD PDF — at the end of the page */}
+      <div className="pt-2">
+        <button
+          onClick={handleDownloadPDF}
+          disabled={downloadingPdf}
+          className="w-full bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-400 text-white font-bold py-2 px-3 rounded-lg text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition cursor-pointer disabled:cursor-not-allowed"
+        >
+          <Download size={16} />
+          <span>{downloadingPdf ? 'Preparing PDF...' : 'Download PDF'}</span>
+        </button>
       </div>
 
       <button

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../supabaseClient';
 import { loadCachedFirst, setCached, shouldUseRealtime } from '../../../lib/offline';
 import { Loader2, Package, Download } from 'lucide-react';
-import { downloadTablePdf } from '../../../lib/downloadPdf';
+import { downloadFeedCardsPdf, type FeedCardPdfItem } from '../../../lib/downloadPdf';
 import { SONALI_FEEDS } from '../../../lib/feedDetails';
 import { hasFeedImage } from '../../../lib/feedImage';
 
@@ -135,33 +135,40 @@ export default function NourishSonaliFeeds() {
   const staticImageFor = (feedName: string): string | undefined =>
     SONALI_FEEDS.find((f) => f.name === feedName)?.image;
 
-  // PDF uses the same on-screen order as the cards (sortedFeeds).
+  // PDF uses the same on-screen order as the cards (sortedFeeds) and
+  // the full card contents — photo, name, price, key figures, full
+  // spec — in 2 columns, with pictures.
   const handleDownloadPDF = async () => {
     if (sortedFeeds.length === 0) {
       alert('No data to download.');
       return;
     }
     setDownloadingPdf(true);
-    const ok = await downloadTablePdf(
+    const items: FeedCardPdfItem[] = sortedFeeds.map((row) => ({
+      name: String(row.feed_name ?? ''),
+      priceText: row.price ? `Tk ${row.price} /kg` : 'Not Set',
+      bagPriceText:
+        row.price && row.bag_size_kg != null
+          ? `Bag size: ${row.bag_size_kg} kg : Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
+          : undefined,
+      keyFigures: [
+        { label: 'Protein', value: `${row.protein_min_pct ?? '-'}%` },
+        { label: 'Energy', value: `${row.metabolisable_energy_kcal_kg ?? '-'}` },
+        { label: 'Form', value: `${row.feed_form ?? '-'}` },
+      ],
+      specs: specRows(row),
+      bagImage: hasFeedImage(row.bag_image_url)
+        ? row.bag_image_url
+        : undefined,
+      sampleImage: hasFeedImage(row.sample_image_url)
+        ? row.sample_image_url
+        : staticImageFor(row.feed_name),
+    }));
+    const ok = await downloadFeedCardsPdf(
       `sonali-feeds-${new Date().toISOString().slice(0, 10)}.pdf`,
       'Nourish Sonali Feeds',
-      [],
-      [
-        {
-          headers: ['Feed', 'Protein (%)', 'Energy (kcal/kg)', 'Form', 'Feeding Duration', 'Price (Tk/kg)', 'Bag Price (Tk)'],
-          rows: sortedFeeds.map((row) => [
-            String(row.feed_name ?? ''),
-            row.protein_min_pct != null ? `${row.protein_min_pct}%` : '-',
-            row.metabolisable_energy_kcal_kg != null ? `${row.metabolisable_energy_kcal_kg}` : '-',
-            String(row.feed_form ?? '-'),
-            String(row.bird_age_or_stage ?? '-'),
-            row.price != null ? `Tk ${row.price}` : '-',
-            row.price != null && row.bag_size_kg != null
-              ? `Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
-              : '-',
-          ]),
-        },
-      ],
+      items,
+      'amber',
     );
     setDownloadingPdf(false);
     if (!ok) alert('Could not create or open the PDF. If this phone has no PDF viewer app, please install one and try again.');

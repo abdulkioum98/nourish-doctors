@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../supabaseClient';
 import { loadCachedFirst, setCached, shouldUseRealtime } from '../../../lib/offline';
 import { Loader2, Package, Search, Download } from 'lucide-react';
-import { downloadTablePdf } from '../../../lib/downloadPdf';
+import { downloadFeedCardsPdf, type FeedCardPdfItem } from '../../../lib/downloadPdf';
 import { layerImageFor } from '../../../lib/feedDetails';
 import { hasFeedImage } from '../../../lib/feedImage';
 
@@ -132,31 +132,50 @@ export default function LayerFeed() {
     return a.sort_order - b.sort_order;
   });
 
-  // PDF uses the same on-screen order as the cards (sortedFilteredFeeds).
+  // PDF uses the same on-screen order as the cards (sortedFilteredFeeds)
+  // and the full card contents — photo, name, price, key figures, full
+  // spec — in 2 columns, with pictures.
   const handleDownloadPDF = async () => {
     if (sortedFilteredFeeds.length === 0) {
       alert('No data to download.');
       return;
     }
     setDownloadingPdf(true);
-    const ok = await downloadTablePdf(
+    const specValue = (v: string | number | undefined | null, suffix = '') =>
+      v != null && v !== '' ? `${v}${suffix}` : '-';
+    const items: FeedCardPdfItem[] = sortedFilteredFeeds.map((row) => ({
+      name: String(row.feed_name ?? ''),
+      priceText: row.price ? `Tk ${row.price} /kg` : 'Not Set',
+      bagPriceText:
+        row.price && row.bag_size_kg != null
+          ? `Bag size: ${row.bag_size_kg} kg : Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
+          : undefined,
+      keyFigures: [
+        { label: 'Protein', value: `${row.protein_min_pct ?? '-'}%` },
+        { label: 'Energy', value: `${row.metabolisable_energy_kcal_kg ?? '-'}` },
+        { label: 'Form', value: `${row.feed_form ?? '-'}` },
+      ],
+      specs: [
+        ['Moisture Max', specValue(row.moisture_max_pct, '%')],
+        ['Fiber Max', specValue(row.fiber_max_pct, '%')],
+        ['Calcium Min', specValue(row.calcium_min_pct, '%')],
+        ['Avail. Phos. Min', specValue(row.avail_phosphorus_min_pct, '%')],
+        ['Methionine Min', specValue(row.methionine_min_pct, '%')],
+        ['Lysine Min', specValue(row.lysine_min_pct, '%')],
+        ['Bird Stage / Age', specValue(row.bird_age_or_stage)],
+      ],
+      bagImage: hasFeedImage(row.bag_image_url)
+        ? row.bag_image_url
+        : layerImageFor(row.feed_name) ?? undefined,
+      sampleImage: hasFeedImage(row.sample_image_url)
+        ? row.sample_image_url
+        : undefined,
+    }));
+    const ok = await downloadFeedCardsPdf(
       `layer-feeds-${new Date().toISOString().slice(0, 10)}.pdf`,
       'Nourish Layer Feeds',
-      [],
-      [
-        {
-          headers: ['Feed', 'Protein (Min %)', 'Price (Tk/kg)', 'Bag Size (kg)', 'Bag Price (Tk)'],
-          rows: sortedFilteredFeeds.map((row) => [
-            String(row.feed_name ?? ''),
-            row.protein_min_pct != null ? `${row.protein_min_pct}%` : '-',
-            row.price != null ? `Tk ${row.price}` : '-',
-            row.bag_size_kg != null ? `${row.bag_size_kg}` : '-',
-            row.price != null && row.bag_size_kg != null
-              ? `Tk ${(Number(row.price) * row.bag_size_kg).toFixed(2)}`
-              : '-',
-          ]),
-        },
-      ],
+      items,
+      'amber',
     );
     setDownloadingPdf(false);
     if (!ok) alert('Could not create or open the PDF. If this phone has no PDF viewer app, please install one and try again.');
