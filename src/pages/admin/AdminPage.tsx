@@ -20,9 +20,10 @@ interface AdminPageProps {
 // Other Ingredients, DM Ratio, Breeds) keep their hand-written forms.
 // Column names come from the pages that read these tables, so the form
 // fields match exactly what the calculators and standard pages display.
-// Sonali has no own standard/feed table (both are "Coming soon..." stubs)
+// Sonali has no own standard table (it is still a "Coming soon..." stub)
 // and Sonali Vaccination reads broiler_vaccinations, so editing the
-// broiler tables covers Sonali too.
+// broiler tables covers Sonali too. Sonali FEEDS do have their own table
+// (sonali_feeds) since 2026-11-29, edited like the other feed tables.
 // ---------------------------------------------------------------------------
 type GenericFieldType = 'text' | 'number' | 'select' | 'image';
 
@@ -149,6 +150,30 @@ const GENERIC_TABLES: GenericTableDef[] = [
       { key: 'metabolisable_energy_kcal_kg', label: 'Energy (kcal/kg)', type: 'number' },
       { key: 'feed_form', label: 'Feed Form', type: 'text' },
       { key: 'bird_age_or_stage', label: 'Bird Age / Stage', type: 'text' },
+      { key: 'price', label: 'Price (TK)', type: 'number' },
+      { key: 'bag_size_kg', label: 'Bag Size (kg)', type: 'number' },
+      { key: 'bag_image_url', label: 'Bag Photo', type: 'image' },
+      { key: 'sample_image_url', label: 'Sample Photo', type: 'image' },
+    ],
+  },
+  {
+    key: 'sonali_feeds',
+    label: 'Sonali Feeds',
+    table: 'sonali_feeds',
+    cacheKey: 'sonali_feeds:all',
+    orderBy: { column: 'sort_order', ascending: true },
+    fields: [
+      { key: 'feed_name', label: 'Feed Name', type: 'text', required: true },
+      { key: 'moisture_max_pct', label: 'Moisture Max (%)', type: 'number' },
+      { key: 'protein_min_pct', label: 'Protein Min (%)', type: 'number' },
+      { key: 'fiber_max_pct', label: 'Fiber Max (%)', type: 'number' },
+      { key: 'calcium_min_pct', label: 'Calcium Min (%)', type: 'number' },
+      { key: 'phosphorus_max_pct', label: 'Phosphorus Max (%)', type: 'number' },
+      { key: 'methionine_min_pct', label: 'Methionine Min (%)', type: 'number' },
+      { key: 'lysine_min_pct', label: 'Lysine Min (%)', type: 'number' },
+      { key: 'metabolisable_energy_kcal_kg', label: 'Energy (kcal/kg)', type: 'number' },
+      { key: 'feed_form', label: 'Feed Form', type: 'text' },
+      { key: 'bird_age_or_stage', label: 'Feeding Duration', type: 'text' },
       { key: 'price', label: 'Price (TK)', type: 'number' },
       { key: 'bag_size_kg', label: 'Bag Size (kg)', type: 'number' },
       { key: 'bag_image_url', label: 'Bag Photo', type: 'image' },
@@ -519,13 +544,10 @@ export default function AdminPage({ onBack }: AdminPageProps) {
       setNoticeMessage('');
       setNoticeMsg('Notice sent to all users.');
       setNotices((prev) => [inserted, ...prev]);
-      try {
-        await supabase.functions.invoke('send-notice-push', {
-          body: { noticeId: inserted.id, title, message },
-        });
-      } catch (pushErr) {
-        console.error('Notice push (closed apps) failed — in-app notice still sent:', pushErr);
-      }
+      // No invoke here: the closed-app push is sent by the Database
+      // Webhook on the notices table, which calls send-notice-push on
+      // every insert (even from SQL). Invoking here too would send
+      // the same push twice.
     } catch (err: any) {
       console.error('Failed to send notice:', err);
       setNoticeMsg('Failed to send notice: ' + (err?.message || 'unknown error'));
@@ -1067,11 +1089,12 @@ export default function AdminPage({ onBack }: AdminPageProps) {
       return String(a[key] ?? '').localeCompare(String(b[key] ?? ''));
     });
 
-  // The four generic feed tabs are the only generic tabs sorted by
+  // The five generic feed tabs are the only generic tabs sorted by
   // sort_order (the screenshot sequence); standards / vaccinations keep
   // their day / age order from the fetch.
   const isFeedGenericTab = (key: string) =>
     key === 'broiler_feeds' || key === 'layer_feeds' ||
+    key === 'sonali_feeds' ||
     key === 'floating_fish_feeds' || key === 'sinking_fish_feeds';
 
   // Does a row match the search box (case-insensitive substring)?
@@ -1261,18 +1284,19 @@ export default function AdminPage({ onBack }: AdminPageProps) {
       )}
 
       {/* Navigation Tabs — one scrollable row for all 10 tables.
-          The five feed tabs sit together first: Cattle, Broiler, Layer, Floating Fish, Sinking Fish. */}
+          The six feed tabs sit together first: Cattle, Broiler, Layer, Sonali, Floating Fish, Sinking Fish. */}
       <div className="flex gap-1.5 p-1 bg-slate-200/80 rounded-xl overflow-x-auto">
         {[
           { key: 'cattle', label: 'Cattle Feed', icon: <Wheat size={13} /> },
           { key: 'broiler_feeds', label: 'Broiler Feeds', icon: <Table2 size={13} /> },
           { key: 'layer_feeds', label: 'Layer Feeds', icon: <Table2 size={13} /> },
+          { key: 'sonali_feeds', label: 'Sonali Feeds', icon: <Table2 size={13} /> },
           { key: 'floating_fish_feeds', label: 'Floating Fish Feeds', icon: <Table2 size={13} /> },
           { key: 'sinking_fish_feeds', label: 'Sinking Fish Feeds', icon: <Table2 size={13} /> },
           { key: 'other', label: 'Other Feed', icon: <FlaskConical size={13} /> },
           { key: 'dm', label: 'DM Ratio', icon: <BookOpen size={13} /> },
           { key: 'breeds', label: 'Breeds', icon: <Dna size={13} /> },
-          ...GENERIC_TABLES.filter((t) => t.key !== 'broiler_feeds' && t.key !== 'layer_feeds' && t.key !== 'floating_fish_feeds' && t.key !== 'sinking_fish_feeds').map((t) => ({ key: t.key, label: t.label, icon: <Table2 size={13} /> })),
+          ...GENERIC_TABLES.filter((t) => t.key !== 'broiler_feeds' && t.key !== 'layer_feeds' && t.key !== 'sonali_feeds' && t.key !== 'floating_fish_feeds' && t.key !== 'sinking_fish_feeds').map((t) => ({ key: t.key, label: t.label, icon: <Table2 size={13} /> })),
           { key: 'materials', label: 'Materials', icon: <BookOpen size={13} /> },
           { key: 'notice', label: 'Notice', icon: <Bell size={13} /> },
         ].map((tab) => (

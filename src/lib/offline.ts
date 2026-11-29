@@ -185,6 +185,7 @@ export const REFERENCE_KEYS = [
   'layer_vaccinations:all',
   'broiler_feeds:all',
   'layer_feeds:all',
+  'sonali_feeds:all',
   'floating_fish_feeds:all',
   'sinking_fish_feeds:all',
   'materials:all',
@@ -268,6 +269,11 @@ async function fetchReference(key: string): Promise<unknown> {
     }
     case 'layer_feeds:all': {
       const { data, error } = await supabase.from('layer_feeds').select('*').order('id', { ascending: true });
+      if (error) throw error;
+      return data || [];
+    }
+    case 'sonali_feeds:all': {
+      const { data, error } = await supabase.from('sonali_feeds').select('*').order('id', { ascending: true });
       if (error) throw error;
       return data || [];
     }
